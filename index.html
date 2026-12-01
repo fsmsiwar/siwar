@@ -481,7 +481,7 @@ var IC = {
 };
 var VIEWS = [
   ['home', 'الرئيسية', 'عرض_لوحة_القيادة'], ['daily', 'لوحة اليوم', 'عرض_لوحة_القيادة'],
-  ['#', 'الحجوزات والطاقة'], ['book', 'حجز جديد', 'إنشاء_حجز'], ['bookings', 'الحجوزات'], ['cap', 'الطاقة الاستيعابية'],
+  ['#', 'الطاقة والخدمات'], ['cap', 'الطاقة الاستيعابية'],
   ['#', 'التشغيل اليومي'], ['tasks', 'المهام اليومية'], ['cash', 'الجرد النقدي', 'إقفال_الجرد'], ['shelf', 'صلاحية الأصناف'],
   ['#', 'الجودة'], ['issues', 'الفواتير والأخطاء'], ['suggestions', 'المقترحات'], ['procs', 'مقترحات الآليات'], ['notes', 'ملاحظات الفريق', 'رصد_ملاحظة'],
   ['#', 'الفريق'], ['team', 'الفريق'], ['schedule', 'جدول الدوام', 'عرض_الدوام'], ['leaves', 'الإجازات'],
@@ -507,7 +507,7 @@ function shell() {
 function toggleMenu(o) { $('side').classList.toggle('open', o); $('scrim').classList.toggle('open', o); }
 function refreshBadge() { rpc('alerts.list', { limit: 1 }).then(function (d) { var b = $('abadge'); if (!b) return; b.hidden = !d.unread; b.textContent = d.unread; var b2 = $('abadge2'); if (b2) { b2.hidden = !d.unread; b2.textContent = d.unread; } }).catch(function () { }); }
 function go(v) {
-  if (v === 'supply' || v === 'waste' || v === 'taste') v = 'home';
+  if (v === 'supply' || v === 'waste' || v === 'taste' || v === 'book' || v === 'bookings') v = 'home'; /* v4.16: أُزيل قسما حجز جديد والحجوزات */
   S.view = v; toggleMenu(false);
   [].forEach.call(document.querySelectorAll('#nav button'), function (b) { b.className = b.getAttribute('data-v') === v ? 'on' : ''; });
   $('vt').textContent = titleOf(v); try { secBar(v); } catch (e) { }
@@ -2086,7 +2086,7 @@ document.addEventListener('click', function (e) { var b = $('gres'); if (b && !b
    ===================================================================== */
 (function () {
   function addView(after, v) { for (var i = 0; i < VIEWS.length; i++) if (VIEWS[i][0] === after) { VIEWS.splice(i + 1, 0, v); return; } VIEWS.push(v); }
-  addView('bookings', ['svc', 'الخدمات: توصيل وإشراف']);
+  addView('cap', ['svc', 'الخدمات: توصيل وإشراف']);
   IC.svc = 'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 100-4 2 2 0 000 4zM17 19a2 2 0 100-4 2 2 0 000 4z';
   var TYPES = ['توصيل', 'توصيل الرياض', 'إشراف داخل الرياض', 'إشراف خارج الرياض', 'رسوم إضافية'];
   MV.svc = { title: 'أسعار الخدمات', hint: 'قائمة أسعار التوصيل والإشراف التي تعتمد عليها الحاسبة. عدّل السعر أو أضف منطقة جديدة وتتحدث الحاسبة مباشرة. تعطيل السطر يخفيه من الحساب.', add: '+ سطر جديد', canAdd: 'إدارة_الخدمات', canEdit: 'إدارة_الخدمات', stateKey: 'النوع', stateOpts: TYPES, del: 1,
@@ -5539,7 +5539,7 @@ var FX = (function () {
       var nm = (S.boot.user.name || '').split(' ')[0], hr = new Date().getHours();
       var greet = hr < 12 ? 'صباح الخير' : hr < 17 ? 'مساء الخير' : 'مساء النور';
       var btn = function (id, t, pri) { return vOk(id) ? '<button class="' + (pri ? 'pri' : '') + '" onclick="go(\'' + id + '\')">' + h(t) + '</button>' : ''; };
-      var html = '<section class="swb" id="swb" aria-label="ملخص اليوم"><div class="swbt"><span class="swbk">إدارة المعرض</span><h2>' + h(greet) + (nm ? ' يا ' + h(nm) : '') + '</h2><p>الحجوزات والطاقة والمهام والكميات في مكان واحد. اسأل مساعد سوار عن أي رقم أو شاشة.</p><div class="swba">' + btn('bookings', 'الحجوزات', 1) + btn('qty', 'الكميات اليومية') + btn('cap', 'الطاقة الاستيعابية') + '</div></div>' +
+      var html = '<section class="swb" id="swb" aria-label="ملخص اليوم"><div class="swbt"><span class="swbk">إدارة المعرض</span><h2>' + h(greet) + (nm ? ' يا ' + h(nm) : '') + '</h2><p>الحجوزات والطاقة والمهام والكميات في مكان واحد. اسأل مساعد سوار عن أي رقم أو شاشة.</p><div class="swba">' + btn('qty', 'الكميات اليومية', 1) + btn('cap', 'الطاقة الاستيعابية') + '</div></div>' +
         '<div class="swbs"><div><span>حجوزات استلام اليوم</span><b id="swb1">…</b></div><div><span>أعلى نسبة طاقة</span><b id="swb2">…</b></div><div><span>مهام اليوم</span><b id="swb3">…</b></div><div><span>مهام متأخرة</span><b id="swb4">…</b></div></div></section>';
       m.insertAdjacentHTML('afterbegin', html);
       getDash().then(function (d) {
@@ -5559,7 +5559,7 @@ var FX = (function () {
     { k: ['كمي', 'كجم', 'كيلو'], t: 'الكميات اليومية تعرض كميات كل يوم حسب النوع (شوكولاتة، مالح، بتيت كاتو...) مقابل الطاقة اليومية.', v: ['qty'] },
     { k: ['مبيع', 'ايراد', 'إيراد', 'ملخص'], t: 'ملخص المبيعات ولوحة الطلبات فيها عدد الطلبات والإجمالي والكيلوات مع مقارنة بالفترة السابقة.', v: ['sales', 'reports'] },
     { k: ['طاقة', 'استيعاب'], t: 'الطاقة الاستيعابية تحدد كم تقدر تقبل كل يوم. يصير تحذير عند 70% وإيقاف عند 100%.', v: ['cap'], d: 'cap' },
-    { k: ['حجز', 'حجوز', 'موعد', 'استلام'], t: 'الحجوزات والمواعيد في شاشة الحجوزات، وتقدر تفلتر بالتاريخ والحالة.', v: ['bookings', 'book'], d: 'book' },
+    { k: ['حجز', 'حجوز', 'موعد', 'استلام'], t: 'قسما «حجز جديد» و«الحجوزات» أُزيلا من الموقع. أرقام حجوزات اليوم تظهر في بنر الرئيسية.', v: [], d: 'book' },
     { k: ['مهم', 'مهام', 'تشييك'], t: 'المهام اليومية موزعة على الفريق مع الحالة والموعد.', v: ['tasks'], d: 'task' },
     { k: ['جرد', 'كاش', 'نقد'], t: 'الجرد النقدي اليومي تقفله من شاشة الجرد النقدي، ويظهر الفرق بين المتوقع والفعلي.', v: ['cash'] },
     { k: ['صلاح', 'منتهي'], t: 'صلاحية الأصناف تعرض المنتهي والقريب من الانتهاء.', v: ['shelf'] },
