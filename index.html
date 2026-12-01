@@ -5636,5 +5636,202 @@ var FX = (function () {
   if (typeof st === 'function') window.shell = function () { st.apply(this, arguments); try { mount(); } catch (e) { } };
 })();
 </script>
+<script>
+/* ====== لوحة التحكم: الموظفون والأوفات والإعدادات والقوائم والصلاحيات والسجل (تعتمد على واجهات الخادم الموجودة ولا تغيّر أي بيانات تلقائياً) ====== */
+(function () {
+  if (typeof R === 'undefined' || typeof VIEWS === 'undefined' || typeof rpc !== 'function') return;
+  var DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  var TABS = [['emp', 'الموظفون', 'إدارة_الموظفين'], ['off', 'الأوفات', 'إدارة_الموظفين'], ['set', 'الإعدادات', 'إدارة_الإعدادات'], ['lists', 'القوائم', 'إدارة_الإعدادات'], ['perms', 'الصلاحيات', 'إدارة_الإعدادات'], ['log', 'سجل التغييرات', 'عرض_التقارير']];
+  var C = { tab: '', t: null, q: '', dept: '', st: '', sq: '', lg: '', s: null, opts: null };
+  var MODN = { employees: 'الموظفون', settings: 'الإعدادات', perms: 'الصلاحيات', products: 'المنتجات', capacity: 'الطاقة', seasons: 'المواسم', tasks: 'قوالب المهام', customers: 'العملاء', shifts: 'الدوام' };
+
+  /* الشاشة في القائمة الجانبية قبل «الإعدادات والإدارة» */
+  var ix = -1; for (var i = 0; i < VIEWS.length; i++) if (VIEWS[i][0] === 'admin') ix = i;
+  var view = ['ctl', 'لوحة التحكم', 'ADMIN'];
+  if (ix >= 0) VIEWS.splice(ix, 0, view); else VIEWS.push(view);
+  if (typeof IC !== 'undefined') IC.ctl = 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6';
+
+  var st = document.createElement('style');
+  st.textContent = '.ctlg td,.ctlg th{text-align:center}.ctlg td:first-child,.ctlg th:first-child{text-align:start;white-space:nowrap}' +
+    '.ctld{min-width:58px;border:1px solid var(--line);background:var(--soft);color:var(--mut);border-radius:8px;padding:6px 4px;cursor:pointer}.ctld:hover{border-color:var(--acc)}.ctld.on{background:var(--acc);color:#2a1d17;font-weight:700;border-color:var(--acc)}' +
+    '.ctltb{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.ctltb input,.ctltb select{width:auto!important;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:8px 10px;min-width:0}.ctltb input[type=text],.ctltb input:not([type]){flex:1 1 220px}.ctltb select{flex:0 1 190px}.ctltb input[type=date]{flex:0 1 170px}' +
+    '.ctlsel{width:auto!important;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:5px 8px;max-width:130px}' +
+    '.ctlst{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,260px);gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.ctlst:last-child{border-bottom:0}.ctlsin{display:flex;gap:6px}.ctlsin input,.ctlsin select{width:auto!important}.ctlsin input{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 9px}' +
+    '.ctlgrp{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;background:var(--card)}.ctlgrp>summary{cursor:pointer;padding:12px 14px;font-weight:700;list-style:none}.ctlgrp>summary small{color:var(--mut);font-weight:400;margin-inline-start:8px}.ctlgrp>div{padding:0 14px 6px}' +
+    '.ctlact{display:flex;gap:5px;flex-wrap:wrap}.ctlact button{padding:5px 9px;font-size:13px}button.s.dng{color:var(--bad);border-color:var(--bad)}' +
+    '@media(max-width:700px){.ctlst{grid-template-columns:1fr}}';
+  document.head.appendChild(st);
+
+  function tabs() { return TABS.filter(function (a) { return can(a[2]); }); }
+  function body() { return $('ctl_body'); }
+  function uniq(a) { var o = {}, r = []; a.forEach(function (x) { if (x && !o[x]) { o[x] = 1; r.push(x); } }); return r; }
+  function findEmp(code) { var r = null; (C.t ? C.t.rows : []).forEach(function (x) { if (x['الكود'] === code) r = x; }); return r; }
+  function empT() { return rpc('table.list', { table: 'employees' }).then(function (t) { C.t = t; S.cache.tbl = t; S.cache.tn = 'employees'; return t; }); }
+  function isOn(r) { return r['الحالة'] !== 'موقوف'; }
+  function load() { var b = body(); if (!b) return Promise.resolve(); var f = { emp: drawEmp, off: drawOff, set: drawSet, lists: drawLists, perms: drawPerms, log: drawLog }[C.tab]; return f(b); }
+
+  R.ctl = function (m) {
+    var ts = tabs();
+    if (!ts.length) { m.innerHTML = '<div class="msg bad">ليست لديك صلاحية لهذه اللوحة.</div>'; return Promise.resolve(); }
+    if (!C.tab || !ts.some(function (t) { return t[0] === C.tab; })) C.tab = ts[0][0];
+    m.innerHTML = '<div class="sub">' + ts.map(function (t) { return '<button class="s ' + (t[0] === C.tab ? 'on' : '') + '" onclick="CTL.tab(\'' + t[0] + '\')">' + h(t[1]) + '</button>'; }).join('') + '</div><div id="ctl_body"></div>';
+    return load();
+  };
+
+  /* ================= الموظفون ================= */
+  function drawEmp(b) {
+    return empT().then(function (t) {
+      var rows = t.rows, act = rows.filter(isOn).length, noOff = rows.filter(function (r) { return isOn(r) && !r['يوم_الراحة']; }).length;
+      var depts = uniq(rows.map(function (r) { return r['القسم']; }));
+      b.innerHTML = '<div class="grid">' + kpi('إجمالي الموظفين', rows.length) + kpi('على رأس العمل', act, 'ok') + kpi('موقوفون', rows.length - act, rows.length - act ? 'warn' : '') + kpi('بلا يوم أوف محدد', noOff, noOff ? 'warn' : 'ok') + '</div>' +
+        '<div class="card"><div class="ctltb"><input id="ctl_q" placeholder="ابحث بالاسم أو الكود أو الجوال" value="' + h(C.q) + '" oninput="CTL.f()"><select id="ctl_d" onchange="CTL.f()">' + opts(depts, C.dept, 'كل الأقسام') + '</select><select id="ctl_s" onchange="CTL.f()">' + opts(['نشط', 'موقوف'], C.st, 'كل الحالات') + '</select><button class="p" style="margin:0" onclick="CTL.add()">+ إضافة موظف</button></div><div id="ctl_tb"></div></div>';
+      fillEmp();
+    });
+  }
+  function fillEmp() {
+    var q = ($('ctl_q') || {}).value || '', d = ($('ctl_d') || {}).value || '', s = ($('ctl_s') || {}).value || ''; C.q = q; C.dept = d; C.st = s;
+    var rows = C.t.rows.filter(function (r) {
+      if (d && r['القسم'] !== d) return false; if (s && (r['الحالة'] || 'نشط') !== s) return false;
+      return !q || [r['الاسم'], r['الكود'], r['الجوال'], r['القسم'], r['الدور']].join(' ').toLowerCase().indexOf(q.toLowerCase()) >= 0;
+    }).sort(function (a, b) { return (isOn(b) ? 1 : 0) - (isOn(a) ? 1 : 0) || String(a['الكود']).localeCompare(String(b['الكود'])); });
+    var el = $('ctl_tb'); if (!el) return;
+    if (!rows.length) { el.innerHTML = '<p class="muted">لا يوجد موظفون مطابقون.</p>'; return; }
+    el.innerHTML = '<div class="tw"><table><tr><th>الكود</th><th>الاسم</th><th>القسم</th><th>الدور</th><th>الجوال</th><th>يوم الأوف</th><th>الحالة</th><th></th></tr>' + rows.map(function (r) {
+      var c = h(r['الكود']);
+      return '<tr' + (isOn(r) ? '' : ' style="opacity:.6"') + '><td dir="ltr">' + c + '</td><td><b>' + h(r['الاسم']) + '</b></td><td>' + h(r['القسم']) + '</td><td>' + h(r['الدور']) + '</td><td dir="ltr">' + h(r['الجوال']) + '</td>' +
+        '<td><select class="ctlsel" data-c="' + c + '" onchange="CTL.off(this)">' + opts(DAYS, r['يوم_الراحة'], '— بلا أوف —') + '</select></td><td>' + tag(r['الحالة'] || 'نشط') + '</td>' +
+        '<td><div class="ctlact"><button class="s" onclick="CTL.edit(\'' + c + '\')">تعديل</button><button class="s" onclick="CTL.tog(\'' + c + '\')">' + (isOn(r) ? 'إيقاف' : 'تفعيل') + '</button><button class="s" onclick="CTL.pin(\'' + c + '\')">رقم مؤقت</button><button class="s dng" onclick="CTL.del(\'' + c + '\')">حذف</button></div></td></tr>';
+    }).join('') + '</table></div><p class="muted">' + rows.length + ' موظف. تغيير «يوم الأوف» من القائمة يُحفظ فوراً. الحذف ينقل السجل إلى سلة المحذوفات، وإن لم يكن الحذف مفعّلاً في الخادم فسيُعرض عليك الإيقاف بدلاً منه.</p>';
+  }
+
+  /* ================= الأوفات ================= */
+  function drawOff(b) {
+    return empT().then(function (t) {
+      var canSh = can('إدارة_الدوام');
+      var shp = canSh ? rpc('shift.week', { from: ws0(S.boot.today) }).then(function (d) { return d.options || []; }).catch(function () { return []; }) : Promise.resolve([]);
+      return shp.then(function (so) {
+        C.opts = uniq(so.concat(['راحة']));
+        b.innerHTML = '<div class="card"><h3>الأوف الأسبوعي لكل موظف</h3><p class="muted">اضغط على اليوم لتحديد أوف الموظف. اضغط عليه مرة ثانية لإزالته. يُحفظ التعديل فوراً، وهو اليوم الذي يُعتبر راحة تلقائياً في جدول الدوام.</p><div id="ctl_og"></div></div>' +
+          (canSh ? '<div class="card"><h3>أوف أو وردية ليوم محدد</h3><p class="muted">لتصحيح يوم واحد فقط دون تغيير الأوف الأسبوعي (مثلاً تبديل أوف هذا الأسبوع).</p><div class="ctltb"><select id="ctl_e">' + opts(t.rows.filter(isOn).map(function (r) { return { v: r['الكود'], l: r['الاسم'] }; }), '', '— اختر الموظف —') + '</select><input id="ctl_dt" type="date" value="' + h(S.boot.today) + '"><select id="ctl_sh">' + opts(C.opts, 'راحة', 'مسح التحديد (يرجع للافتراضي)') + '</select><button class="p" style="margin:0" onclick="CTL.dayset()">تطبيق</button><button class="s" onclick="go(\'schedule\')">فتح جدول الدوام</button></div></div>' : '');
+        fillOff();
+      });
+    });
+  }
+  function fillOff() {
+    var el = $('ctl_og'); if (!el) return;
+    var rows = C.t.rows.filter(isOn).sort(function (a, b) { return String(a['القسم']).localeCompare(String(b['القسم'])) || String(a['الاسم']).localeCompare(String(b['الاسم'])); });
+    var cnt = DAYS.map(function (d) { return rows.filter(function (r) { return r['يوم_الراحة'] === d; }).length; }), mx = Math.max.apply(null, cnt.concat([1]));
+    var none = rows.filter(function (r) { return !r['يوم_الراحة']; }).length;
+    el.innerHTML = '<div class="tw"><table class="ctlg"><tr><th>الموظف</th>' + DAYS.map(function (d) { return '<th>' + d + '</th>'; }).join('') + '</tr>' + rows.map(function (r) {
+      return '<tr><td><b>' + h(r['الاسم']) + '</b><br><small class="muted">' + h(r['القسم']) + '</small></td>' + DAYS.map(function (d, i) { return '<td><button class="ctld ' + (r['يوم_الراحة'] === d ? 'on' : '') + '" onclick="CTL.setoff(\'' + h(r['الكود']) + '\',' + i + ')">' + (r['يوم_الراحة'] === d ? 'أوف' : '·') + '</button></td>'; }).join('') + '</tr>';
+    }).join('') + '<tr><td><b>عدد الأوف</b></td>' + cnt.map(function (n) { return '<td><b' + (n === mx && n > 1 ? ' style="color:var(--warn)"' : '') + '>' + n + '</b></td>'; }).join('') + '</tr></table></div>' + (none ? '<div class="msg warn">' + none + ' موظف بلا يوم أوف محدد.</div>' : '') + (mx > 1 ? '<p class="muted">الرقم البرتقالي هو أكثر يوم يتجمع فيه الأوف، راجعه إن أردت توزيعاً أوسع.</p>' : '');
+  }
+  function saveOff(code, v) {
+    var r = findEmp(code); if (!r) return Promise.resolve();
+    var old = r['يوم_الراحة']; r['يوم_الراحة'] = v;
+    return run(rpc('table.save', { table: 'employees', row: { __row: r.__row, 'يوم_الراحة': v } }), v ? 'تم تحديد أوف ' + r['الاسم'] + ': ' + v : 'أُزيل أوف ' + r['الاسم']).catch(function () { r['يوم_الراحة'] = old; });
+  }
+
+  /* ================= الإعدادات ================= */
+  function drawSet(b) {
+    return rpc('table.list', { table: 'settings' }).then(function (t) {
+      C.s = t;
+      b.innerHTML = '<div class="card"><div class="ctltb"><input id="ctl_sq" placeholder="ابحث في الإعدادات" value="' + h(C.sq) + '" oninput="CTL.fs()"></div><p class="muted">كل إعداد له زر حفظ خاص به. التغيير يسري مباشرة على النظام.</p></div><div id="ctl_st"></div>';
+      fillSet();
+    });
+  }
+  function fillSet() {
+    var q = (($('ctl_sq') || {}).value || '').toLowerCase(); C.sq = q; var t = C.s, g = {}, order = [];
+    t.rows.forEach(function (r, i) { var hay = [r['المفتاح'], r['الوصف'], r['المجموعة']].join(' ').toLowerCase(); if (q && hay.indexOf(q) < 0) return; var k = r['المجموعة'] || 'عام'; if (!g[k]) { g[k] = []; order.push(k); } g[k].push(i); });
+    var el = $('ctl_st'); if (!el) return;
+    if (!order.length) { el.innerHTML = '<p class="muted">لا توجد إعدادات مطابقة.</p>'; return; }
+    el.innerHTML = order.map(function (k, gi) {
+      return '<details class="ctlgrp"' + (q || gi === 0 ? ' open' : '') + '><summary>' + h(k) + '<small>' + g[k].length + ' إعداد</small></summary><div>' + g[k].map(function (i) {
+        var r = t.rows[i], key = String(r['المفتاح']), secret = /مفتاح|key|token|سر|كلمة/i.test(key), num = r['النوع'] === 'رقم', yn = (r['النوع'] === 'نعم/لا' || r['القيمة'] === 'نعم' || r['القيمة'] === 'لا');
+        var inp = yn ? '<select id="cs_' + i + '" style="flex:1;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px">' + opts(['نعم', 'لا'], r['القيمة']) + '</select>' : '<input id="cs_' + i + '" type="' + (secret ? 'password' : num ? 'number' : 'text') + '"' + (num ? ' step="any" inputmode="decimal"' : '') + ' value="' + h(r['القيمة']) + '">';
+        return '<div class="ctlst"><div><b>' + h(label(key)) + '</b><div class="muted"><small>' + h(r['الوصف']) + '</small></div></div><div class="ctlsin">' + inp + '<button class="s" onclick="CTL.sv(' + i + ')">حفظ</button></div></div>';
+      }).join('') + '</div></details>';
+    }).join('');
+  }
+
+  /* ================= القوائم ================= */
+  function drawLists(b) {
+    return rpc('table.list', { table: 'settings' }).then(function (t) {
+      var L = t.lists || {}, ks = Object.keys(L);
+      b.innerHTML = '<div class="msg ok">القوائم هي الخيارات التي تظهر في القوائم المنسدلة (الأقسام، الورديات، وغيرها). اكتب عنصراً في كل سطر ثم احفظ.</div>' + ks.map(function (k, i) { return '<div class="card"><h3>' + h(label(k)) + '</h3><textarea id="ls_' + i + '" style="min-height:110px">' + h(L[k].join('\n')) + '</textarea><small class="muted">عنصر في كل سطر</small><br><button class="s" style="margin-top:8px" onclick="saveList(' + i + ',\'' + h(k) + '\')">حفظ</button></div>'; }).join('');
+    });
+  }
+
+  /* ================= الصلاحيات ================= */
+  function drawPerms(b) { return rpc('table.list', { table: 'perms' }).then(function (t) { S.cache.tbl = t; S.cache.tn = 'perms'; b.innerHTML = admPerms(t); }); }
+
+  /* ================= السجل ================= */
+  function drawLog(b) {
+    return rpc('log.recent', { limit: 200 }).then(function (d) {
+      var rows = (d.rows || []).filter(function (r) { return /^(الإعدادات|القوائم)/.test(String(r['الوحدة'])) || /الموظف|الدوام/.test(String(r['الوحدة'])); });
+      function mod(r) { var u = String(r['الوحدة']), p = u.split('/'); return p[1] ? (MODN[p[1]] || p[1]) : u; }
+      var ms = uniq(rows.map(mod));
+      C.logRows = rows; C.logMod = mod;
+      b.innerHTML = '<div class="card"><div class="ctltb"><select id="ctl_lg" onchange="CTL.fl()">' + opts(ms, C.lg, 'كل الأقسام') + '</select></div><p class="muted">آخر تعديلات لوحة الإدارة: من عدّل، ومتى، وما القيمة قبل وبعد. الأحدث أولاً.</p><div id="ctl_lgt"></div></div>';
+      fillLog();
+    });
+  }
+  function cut(s) { s = String(s || ''); return h(s.length > 90 ? s.slice(0, 90) + '…' : s); }
+  function fillLog() {
+    var f = ($('ctl_lg') || {}).value || ''; C.lg = f; var el = $('ctl_lgt'); if (!el) return;
+    var rows = C.logRows.filter(function (r) { return !f || C.logMod(r) === f; });
+    el.innerHTML = rows.length ? '<div class="tw"><table><tr><th>الوقت</th><th>المستخدم</th><th>القسم</th><th>العملية</th><th>السجل</th><th>قبل</th><th>بعد</th></tr>' + rows.map(function (r) { return '<tr><td style="white-space:nowrap">' + h(String(r['الوقت'] || '').slice(0, 16)) + '</td><td>' + h(r['المستخدم']) + '</td><td>' + h(C.logMod(r)) + '</td><td>' + h(r['العملية']) + '</td><td>' + h(r['السجل']) + '</td><td><small>' + cut(r['قبل']) + '</small></td><td><small>' + cut(r['بعد']) + '</small></td></tr>'; }).join('') + '</table></div>' : '<p class="muted">لا توجد تعديلات مسجلة.</p>';
+  }
+
+  /* ================= الإجراءات ================= */
+  window.CTL = {
+    tab: function (k) { C.tab = k; go('ctl'); },
+    f: fillEmp, fs: fillSet, fl: fillLog,
+    off: function (sel) { saveOff(sel.getAttribute('data-c'), sel.value).then(function () { if (C.tab === 'emp') fillEmp(); }); },
+    setoff: function (code, di) { var r = findEmp(code); if (!r) return; saveOff(code, r['يوم_الراحة'] === DAYS[di] ? '' : DAYS[di]).then(fillOff); },
+    pin: function (code) { resetPin(code); },
+    edit: function (code) {
+      var r = findEmp(code); if (!r) return;
+      modal('تعديل: ' + r['الاسم'], admFields(C.t, r), 'حفظ').then(function (v) {
+        if (!v) return; if (!String(v['الاسم'] || '').trim()) { toast('الاسم مطلوب', true); return; }
+        var row = { __row: r.__row }; Object.keys(v).forEach(function (k) { row[k] = v[k]; });
+        run(rpc('table.save', { table: 'employees', row: row }), 'تم الحفظ').then(load).catch(function () { });
+      });
+    },
+    add: function () {
+      var f = admFields(C.t, null).filter(function (x) { return x.id !== 'الكود' && x.id !== 'الحالة'; }).map(function (x) { if (x.type === 'readonly') x.type = undefined; if (x.id === 'تاريخ_التعيين') x.value = S.boot.today; return x; });
+      modal('إضافة موظف جديد', f, 'إضافة').then(function (v) {
+        if (!v) return; var nm = String(v['الاسم'] || '').trim(); if (!nm) { toast('اكتب اسم الموظف', true); return; }
+        var dup = C.t.rows.some(function (r) { return String(r['الاسم']).trim() === nm; });
+        var go1 = function () { v['الاسم'] = nm; run(rpc('table.save', { table: 'employees', row: v })).then(function (r) { toast('تمت إضافة ' + nm + (r && r.key ? ' (' + r.key + ')' : '')); return load(); }).catch(function () { }); };
+        if (dup) confirmBox('يوجد موظف بنفس الاسم «' + nm + '». هل تريد الإضافة رغم ذلك؟', false, 'إضافة').then(function (ok) { if (ok) go1(); }); else go1();
+      });
+    },
+    tog: function (code) {
+      var r = findEmp(code); if (!r) return; var to = isOn(r) ? 'موقوف' : 'نشط';
+      var doIt = function () { run(rpc('table.save', { table: 'employees', row: { __row: r.__row, 'الحالة': to } }), to === 'موقوف' ? 'تم إيقاف ' + r['الاسم'] : 'تم تفعيل ' + r['الاسم']).then(load).catch(function () { }); };
+      if (to === 'موقوف') confirmBox('سيُوقف «' + r['الاسم'] + '» ولن يظهر في جداول العمل الجديدة، وتبقى بياناته. متابعة؟', false, 'إيقاف').then(function (ok) { if (ok) doIt(); }); else doIt();
+    },
+    del: function (code) {
+      var r = findEmp(code); if (!r) return;
+      confirmBox('سيُنقل «' + r['الاسم'] + '» إلى سلة المحذوفات ويمكن استرجاعه خلال المدة المحددة. متابعة؟', true, 'نقل إلى السلة').then(function (ok) {
+        if (!ok) return;
+        rpc('table.remove', { table: 'employees', row: r.__row, keyValue: r['الكود'] }).then(function () { toast('نُقل إلى سلة المحذوفات'); return load(); }).catch(function (e) {
+          if (/غير متاح|عطّل/.test(e.message)) confirmBox('حذف الموظفين غير مفعّل في الخادم حالياً. هل تريد إيقاف «' + r['الاسم'] + '» بدلاً من حذفه؟ تبقى بياناته ويختفي من الجداول.', false, 'إيقاف').then(function (ok2) { if (ok2) CTL.tog(code); });
+          else toast(e.message, true);
+        });
+      });
+    },
+    dayset: function () {
+      var e = val('ctl_e'), d = val('ctl_dt'), s = val('ctl_sh'); if (!e) { toast('اختر الموظف', true); return; } if (!d) { toast('اختر التاريخ', true); return; }
+      run(rpc('shift.set', { emp: e, date: d, shift: s }), s ? 'تم تحديد ' + s + ' بتاريخ ' + d : 'تم مسح التحديد بتاريخ ' + d).catch(function () { });
+    },
+    sv: function (i) {
+      var r = C.s.rows[i], v = val('cs_' + i); if (String(v) === String(r['القيمة'])) { toast('لم يتغير شيء'); return; }
+      run(rpc('table.save', { table: 'settings', row: { __row: r.__row, 'القيمة': v } }), 'تم حفظ «' + label(r['المفتاح']) + '»').then(function () { r['القيمة'] = v; if (typeof refreshBoot === 'function') try { refreshBoot(); } catch (x) { } }).catch(function () { });
+    }
+  };
+})();
+</script>
 </body>
 </html>
